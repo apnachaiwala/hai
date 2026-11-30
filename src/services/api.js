@@ -1,6 +1,8 @@
 // Talks to the Google Apps Script web app. No keys are stored here.
 // POST uses Content-Type text/plain so the browser skips the CORS pre-flight request.
 // The admin token travels in the POST body only (never in the URL) and is never logged.
+import { makeBill } from '../utils/calculations';
+
 export class AuthError extends Error {}
 
 async function parse(res) {
@@ -42,11 +44,22 @@ export function getPublic(url, timeoutMs = 15000) {
 export const apiLogin = (url, password) => post(url, { action: 'login', password });
 export const adminCall = (url, token, action, payload = {}) => post(url, { ...payload, action, token });
 
+// The server returns bills (new multi-product bills AND old single-row expenses). An old-format reply
+// (no "items") is still understood, so the website works with either version of Code.gs.
 export async function fetchExpenses(url, token) {
   const rows = await adminCall(url, token, 'getExpenses');
   return rows
-    .map((r) => ({ id: `row-${r.rowNumber}`, rowNumber: r.rowNumber, date: String(r.date || ''), employee: String(r.employee || ''), product: String(r.product || ''),
-      quantity: Number(r.quantity) || 0, price: Number(r.price) || 0, receipt: String(r.receipt || '') }))
+    .map((r) => {
+      const total = Number(r.total ?? r.price) || 0;
+      const qty = Number(r.quantity) || 0;
+      const items = Array.isArray(r.items) && r.items.length
+        ? r.items
+        : [{ product: r.product, quantity: qty, unit: '', rate: qty > 0 ? total / qty : total, amount: total }];
+      return makeBill({
+        id: r.billId || `row-${r.rowNumber}`, billId: r.billId || '', rowNumber: r.rowNumber, date: String(r.date || ''),
+        employee: String(r.employee || ''), items, receipt: String(r.receipt || ''), total,
+      });
+    })
     .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date));
 }
 export const fetchEmployees = (url, token) => adminCall(url, token, 'getEmployees');

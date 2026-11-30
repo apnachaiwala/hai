@@ -3,6 +3,7 @@ import { USE_DUMMY_DATA, DEFAULT_SETTINGS } from '../config';
 import { dummyExpenses } from '../data/dummyData';
 import { fetchExpenses, saveExpense, fileToBase64, apiLogin, adminCall, AuthError } from '../services/api';
 import { getRange, inRange } from '../utils/dateHelpers';
+import { makeBill } from '../utils/calculations';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -84,8 +85,14 @@ export function AppProvider({ children }) {
   const saveSettings = (next) => { const m = { ...settings, ...next }; setSettings(m); localStorage.setItem(KEY, JSON.stringify(m)); };
   const resetSettings = () => { localStorage.removeItem(KEY); setSettings(DEFAULT_SETTINGS); };
 
+  // data = { clientId, date, employee, items: [{ product, quantity, unit, rate }] } – one bill with many products.
+  // The server recalculates every amount and the grand total; the client total is only for display.
   const addExpense = async (data, file) => {
-    if (USE_DUMMY_DATA) { setExpenses((p) => [{ id: `demo-new-${Date.now()}`, ...data, receipt: file ? '(demo receipt)' : '' }, ...p]); return; }
+    if (USE_DUMMY_DATA) {
+      const bill = makeBill({ id: `demo-bill-${Date.now()}`, date: data.date, employee: data.employee, items: data.items, receipt: file ? '(demo receipt)' : '' });
+      setExpenses((p) => [bill, ...p]);
+      return;
+    }
     if (!configured) throw new Error('Set the Google Apps Script URL in Settings first.');
     const payload = { ...data };
     if (file) payload.receipt = { name: file.name, mimeType: file.type, data: await fileToBase64(file) };

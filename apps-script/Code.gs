@@ -32,6 +32,16 @@ const ALLOWED_TYPES = {
 const UNITS = ["Piece", "Cup", "Liter", "Kg", "Packet"];
 const PAYMENTS = ["Cash", "UPI", "Other"];
 const FALLBACK_EMPLOYEES = ["Mohan", "Dharam", "Aadarsh", "unknown"];
+const EXPENSE_UNITS = [
+  "Piece",
+  "Litre",
+  "Kg",
+  "Gram",
+  "Packet",
+  "Box",
+  "Dozen",
+];
+const MAX_BILL_ITEMS = 50;
 
 const TAB = {
   products: "Products",
@@ -39,6 +49,8 @@ const TAB = {
   purchases: "Purchases",
   inventory: "Inventory",
   settings: "Admin Settings",
+  bills: "Expense Bills",
+  items: "Expense Items",
 };
 const HEAD = {
   products: [
@@ -92,6 +104,23 @@ const HEAD = {
     "updated_at",
   ],
   settings: ["key", "value"],
+  bills: [
+    "bill_id",
+    "date",
+    "employee_name",
+    "grand_total",
+    "receipt_url",
+    "created_at",
+  ],
+  items: [
+    "item_id",
+    "bill_id",
+    "product_name",
+    "quantity",
+    "unit",
+    "rate",
+    "amount",
+  ],
 };
 
 /* ---------- run ONCE from the editor ---------- */
@@ -109,6 +138,8 @@ function setupSheets() {
   });
   ss.getSheetByName(TAB.sales).getRange("B:B").setNumberFormat("@"); // dates stay plain text yyyy-mm-dd
   ss.getSheetByName(TAB.purchases).getRange("B:B").setNumberFormat("@");
+  ss.getSheetByName(TAB.bills).getRange("B:B").setNumberFormat("@"); // bill date as plain text
+  ss.getSheetByName(TAB.bills).getRange("F:F").setNumberFormat("@"); // created_at as plain text
   const st = ss.getSheetByName(TAB.settings);
   if (st.getLastRow() < 2)
     st.getRange(2, 1, 2, 2).setValues([
@@ -116,7 +147,7 @@ function setupSheets() {
       ["logo_url", ""],
     ]);
   Logger.log(
-    "Tabs ready. Existing expense tab was not changed. Now add ADMIN_PASSWORD in Script properties.",
+    "Tabs ready (including Expense Bills and Expense Items). Existing expense tab was not changed. Now add ADMIN_PASSWORD in Script properties.",
   );
 }
 
@@ -204,7 +235,11 @@ function nextId_(prefix, rows, col) {
     const n = Number(String(r[col]).replace(/\D/g, ""));
     if (n > max) max = n;
   });
-  return prefix + ("0000" + (max + 1)).slice(-4);
+  return prefix + padId_(max + 1);
+}
+function padId_(n) {
+  const s = String(n);
+  return s.length >= 4 ? s : ("0000" + s).slice(-4);
 }
 function withLock_(fn) {
   const l = LockService.getScriptLock();
@@ -451,7 +486,76 @@ function lowStockAlerts() {
       return p.trackStock && p.stock < p.minStock;
     });
 }
+/* All expense records as BILLS:
+   - old single-row expenses from the existing expense tab (each is a bill with one item), and
+   - new multi-product bills from "Expense Bills" + "Expense Items".
+   `total` (also sent as `price`) is counted once per bill. Old records are never changed or hidden. */
 function getExpenses() {
+  const out = legacyExpenses_().map(function (r) {
+    const rate = r.quantity > 0 ? r.price / r.quantity : r.price;
+    return {
+      billId: "",
+      rowNumber: r.rowNumber,
+      date: r.date,
+      employee: r.employee,
+      product: r.product,
+      quantity: r.quantity,
+      price: r.price,
+      total: r.price,
+      receipt: r.receipt,
+      createdAt: "",
+      items: [
+        {
+          product: r.product,
+          quantity: r.quantity,
+          unit: "",
+          rate: rate,
+          amount: r.price,
+        },
+      ],
+    };
+  });
+  const ss = ss_();
+  if (!ss.getSheetByName(TAB.bills) || !ss.getSheetByName(TAB.items))
+    return out; // run setupSheets() once to create them
+  const byBill = {};
+  readTab_("items").forEach(function (i) {
+    const k = String(i.bill_id);
+    (byBill[k] = byBill[k] || []).push({
+      product: String(i.product_name),
+      quantity: num_(i.quantity),
+      unit: String(i.unit || ""),
+      rate: num_(i.rate),
+      amount: num_(i.amount),
+    });
+  });
+  readTab_("bills").forEach(function (b) {
+    const items = byBill[String(b.bill_id)] || [],
+      total = num_(b.grand_total);
+    out.push({
+      billId: String(b.bill_id),
+      rowNumber: 0,
+      date: dstr_(b.date),
+      employee: String(b.employee_name || ""),
+      product: items
+        .map(function (x) {
+          return x.product;
+        })
+        .join(", "),
+      quantity: items.length === 1 ? items[0].quantity : items.length,
+      price: total,
+      total: total,
+      receipt: String(b.receipt_url || ""),
+      createdAt:
+        b.created_at instanceof Date
+          ? Utilities.formatDate(b.created_at, TZ, "yyyy-MM-dd HH:mm")
+          : String(b.created_at || ""),
+      items: items,
+    });
+  });
+  return out;
+}
+function legacyExpenses_() {
   const tz = Session.getScriptTimeZone();
   const values = tabByName_(SHEET_NAME).getDataRange().getValues(),
     out = [];
@@ -515,8 +619,8 @@ function profitSummary(from, to) {
       return inR(x.date);
     })
     .reduce(function (t, x) {
-      return t + x.price;
-    }, 0);
+      return t + x.total;
+    }, 0); // one total per bill
   const revenue = s.reduce(function (t, x) {
       return t + x.total;
     }, 0),
@@ -591,7 +695,91 @@ function magicOk_(b, ext) {
 }
 
 /* ---------- expenses (existing feature, now admin-only) ---------- */
+/* One bill with many products = 1 row in "Expense Bills" + 1 row per product in "Expense Items", linked by bill_id.
+   Every amount and the grand total are recalculated here (quantity x rate); numbers from the browser are not trusted. */
 function addExpense(p) {
+  if (!p || typeof p !== "object") throw new Error("Empty request.");
+  if (!Array.isArray(p.items)) return addLegacyExpense_(p); // old single-product format still accepted
+  const date = checkDate_(p.date),
+    employee = safeText_(p.employee, 60);
+  if (!employee) throw new Error("Employee name is required.");
+  if (!p.items.length) throw new Error("Add at least one product.");
+  if (p.items.length > MAX_BILL_ITEMS)
+    throw new Error("A bill can have at most " + MAX_BILL_ITEMS + " products.");
+  const items = p.items.map(function (it, i) {
+    const n = i + 1,
+      product = safeText_(it && it.product, 100),
+      unit = String((it && it.unit) || ""),
+      qty = Number(it && it.quantity),
+      rate = Number(it && it.rate);
+    if (!product) throw new Error("Product " + n + ": name is required.");
+    if (EXPENSE_UNITS.indexOf(unit) < 0)
+      throw new Error(
+        "Product " +
+          n +
+          ": unit must be one of " +
+          EXPENSE_UNITS.join(", ") +
+          ".",
+      );
+    if (!isFinite(qty) || qty <= 0 || qty > 1000000)
+      throw new Error("Product " + n + ": quantity must be above 0.");
+    if (!isFinite(rate) || rate < 0 || rate > 10000000)
+      throw new Error("Product " + n + ": rate cannot be negative.");
+    return {
+      product: product,
+      unit: unit,
+      qty: qty,
+      rate: rate,
+      amount: r2_(qty * rate),
+    };
+  });
+  const grand = r2_(
+    items.reduce(function (t, x) {
+      return t + x.amount;
+    }, 0),
+  );
+
+  const cache = CacheService.getScriptCache(),
+    dup = "req_" + safeText_(p.clientId, 80);
+  if (p.clientId && cache.get(dup))
+    return { duplicate: true, billId: cache.get(dup), grandTotal: grand };
+
+  const bills = readTab_("bills"),
+    itemRows = readTab_("items");
+  const billId = nextId_("B", bills, "bill_id");
+  let maxItem = 0;
+  itemRows.forEach(function (r) {
+    const n = Number(String(r.item_id).replace(/\D/g, ""));
+    if (n > maxItem) maxItem = n;
+  });
+  let receiptUrl = "";
+  if (p.receipt && p.receipt.data)
+    receiptUrl = uploadReceipt(p.receipt, date, employee, billId);
+
+  const rowsOut = items.map(function (x, i) {
+    return [
+      "I" + padId_(maxItem + i + 1),
+      billId,
+      x.product,
+      x.qty,
+      x.unit,
+      x.rate,
+      x.amount,
+    ];
+  });
+  const sh = tab_(TAB.items);
+  sh.getRange(sh.getLastRow() + 1, 1, rowsOut.length, 7).setValues(rowsOut); // items first ...
+  appendRow_("bills", [billId, date, employee, grand, receiptUrl, nowStr_()]); // ... the bill row last = the "commit"
+  if (p.clientId) cache.put(dup, billId, 600);
+  return {
+    billId: billId,
+    grandTotal: grand,
+    itemCount: items.length,
+    receipt: receiptUrl,
+  };
+}
+
+function addLegacyExpense_(p) {
   const date = checkDate_(p.date);
   const employee = safeText_(p.employee, 60),
     product = safeText_(p.product, 100);
