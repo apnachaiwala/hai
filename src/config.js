@@ -22,3 +22,48 @@ export const DEFAULT_SETTINGS = {
   currency: 'INR',
   endpoint: APPS_SCRIPT_URL,
 };
+
+// ---------------------------------------------------------------
+// Footer, About Us and developer credit
+// ---------------------------------------------------------------
+// NEED TO UPDATE: describe your shop in your own words (shown in the footer and on the About Us page).
+export const ABOUT_TEXT = 'Apna Chai Dukan is a local tea shop serving chai, coffee and snacks.';
+
+// NEED TO UPDATE: add your real support details. Empty values are simply not shown (nothing is invented).
+export const SUPPORT = {
+  email: '',   // e.g. 'shop@example.com'
+  phone: '',   // e.g. '+91 00000 00000'
+  address: '', // shop address
+  note: '',    // optional one-line message, e.g. opening hours
+};
+
+export const DEVELOPER = {
+  name: 'Rajan',
+  portfolioUrl: 'https://shudhgarib.github.io/web/',
+  // NEED TO UPDATE: Replace with Rajan's actual profile photo URL.
+  // Use an https:// link, or put the photo in the project's public folder and use './rajan.jpg'.
+  // Leave empty to show a circle with the initial "R".
+  photoUrl: '',
+};
+
+// Team shown on the About Us page. Names, photos, titles and descriptions are edited by the admin in
+// Settings -> Manage Team Profiles and stored in the Google Sheet ("Admin Settings" tab).
+// NEED TO UPDATE: nothing in code – open Settings after login and fill in Founder, Co-founder and CEO.
+export const TEAM_ROLES = [
+  { key: 'founder', label: 'Founder' },
+  { key: 'cofounder', label: 'Co-founder' },
+  { key: 'ceo', label: 'CEO' },
+];
+export const DEFAULT_TEAM = Object.fromEntries(
+  TEAM_ROLES.map(({ key, label }) => [key, { name: '', title: label, description: '', photo: '' }])
+);
+// Combine what the server saved with the defaults (empty saved values keep the default).
+export function mergeTeam(saved) {
+  const s = saved && typeof saved === 'object' ? saved : {};
+  return Object.fromEntries(
+    TEAM_ROLES.map(({ key }) => {
+      const given = Object.fromEntries(Object.entries(s[key] || {}).filter(([, v]) => typeof v === 'string' && v !== ''));
+      return [key, { ...DEFAULT_TEAM[key], ...given }];
+    })
+  );
+}

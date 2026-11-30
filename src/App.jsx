@@ -3,9 +3,11 @@ import { AppProvider } from './context/AppContext';
 import { ShopProvider } from './context/ShopContext';
 import Navbar from './components/Navbar';
 import Toast from './components/Toast';
+import Footer from './components/Footer';
 import RequireAdmin from './components/RequireAdmin';
 import Home from './pages/Home';
 import Products from './pages/Products';
+import About from './pages/About';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminProducts from './pages/AdminProducts';
 import Sales from './pages/Sales';
@@ -26,11 +28,13 @@ export default function App() {
     <AppProvider>
       <ShopProvider>
         <HashRouter>
+          <div className="flex min-h-screen flex-col">
           <Navbar />
-          <main className="mx-auto max-w-6xl px-4 py-5 pb-24">
+          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-10">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/products" element={<Products />} />
+              <Route path="/about" element={<About />} />
               <Route path="/admin" element={<RequireAdmin />}>
                 <Route index element={<AdminDashboard />} />
                 <Route path="products" element={<AdminProducts />} />
@@ -49,6 +53,8 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>
+          <Footer />
+          </div>
           <Toast />
         </HashRouter>
       </ShopProvider>

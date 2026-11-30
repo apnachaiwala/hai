@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { USE_DUMMY_DATA } from '../config';
+import { USE_DUMMY_DATA, DEFAULT_TEAM, mergeTeam } from '../config';
 import { useApp } from './AppContext';
 import { initialShopState } from '../data/dummyShop';
 import { getPublic, adminCall, fileToBase64 } from '../services/api';
@@ -13,8 +13,9 @@ export function ShopProvider({ children }) {
   const { settings, token, configured, guard } = useApp();
   const [demo, setDemo] = useState(initialShopState);               // demo records (never mixed with live)
   const [demoShop, setDemoShop] = useState({ name: 'Apna Chai Dukan', logo: '' });
+  const [demoTeam, setDemoTeam] = useState(DEFAULT_TEAM);          // demo team profiles (session only)
   const [live, setLive] = useState(EMPTY);                           // admin-only live data
-  const [pub, setPub] = useState({ shop: { name: '', logo: '' }, products: [] });
+  const [pub, setPub] = useState({ shop: { name: '', logo: '' }, products: [], team: null });
   const [loadingPub, setLoadingPub] = useState(!USE_DUMMY_DATA);
   const [pubError, setPubError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -37,7 +38,8 @@ export function ShopProvider({ children }) {
   useEffect(() => { loadAdmin(); }, [loadAdmin]);
 
   const data = USE_DUMMY_DATA ? demo : live;
-  const publicView = useMemo(() => (USE_DUMMY_DATA ? { shop: demoShop, products: toPublic(demo.products) } : pub), [demo, demoShop, pub]);
+  const team = useMemo(() => mergeTeam(USE_DUMMY_DATA ? demoTeam : pub.team), [demoTeam, pub.team]);
+  const publicView = useMemo(() => (USE_DUMMY_DATA ? { shop: demoShop, products: toPublic(demo.products), team } : { ...pub, team }), [demo, demoShop, pub, team]);
   const call = (action, payload) => guard(() => adminCall(settings.endpoint, token, action, payload));
   const b64 = async (f) => ({ name: f.name, mimeType: f.type, data: await fileToBase64(f) });
 
@@ -62,10 +64,22 @@ export function ShopProvider({ children }) {
     if (USE_DUMMY_DATA) { setDemoShop({ name: shopName, logo: logoUrl }); return; }
     await call('saveSettings', { shopName, logoUrl }); await loadPublic();
   };
+  // team = { founder: {name,title,description,photo}, cofounder: {...}, ceo: {...} }; files = { founder: File, ... }
+  const saveTeam = async (teamData, files = {}) => {
+    if (USE_DUMMY_DATA) {
+      const next = {};
+      Object.keys(teamData).forEach((k) => { next[k] = { ...teamData[k], photo: files[k] ? URL.createObjectURL(files[k]) : teamData[k].photo }; });
+      setDemoTeam(next); return;
+    }
+    const photoFiles = {};
+    for (const k of Object.keys(files)) if (files[k]) photoFiles[k] = await b64(files[k]);
+    await call('saveTeam', { team: teamData, photoFiles });
+    await loadPublic();
+  };
   const serverProfit = (from, to) => call('profitSummary', { from, to });
 
   return (
-    <Ctx.Provider value={{ ...data, publicView, loadingPub, pubError, loadPublic, loading, error, loadAdmin, saveProduct, deleteProduct, addSale, addPurchase, saveSiteSettings, serverProfit }}>
+    <Ctx.Provider value={{ ...data, publicView, loadingPub, pubError, loadPublic, loading, error, loadAdmin, saveProduct, deleteProduct, addSale, addPurchase, saveSiteSettings, saveTeam, serverProfit }}>
       {children}
     </Ctx.Provider>
   );

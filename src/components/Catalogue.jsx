@@ -4,21 +4,24 @@ import { useApp } from '../context/AppContext';
 import { useShop } from '../context/ShopContext';
 import { Loading, Empty, ErrorBox } from './Loading';
 
+// Always 3 cards per row (mobile, tablet, desktop). Sizes shrink on small screens so nothing overflows.
 function ProductCard({ p }) {
   const { money } = useApp();
   const [bad, setBad] = useState(false);
   return (
-    <article className="card flex flex-col overflow-hidden p-0">
-      <div className="flex aspect-[4/3] items-center justify-center bg-cream-200">
-        {p.image && !bad ? <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover" onError={() => setBad(true)} /> : <Coffee size={48} className="text-tea-500" />}
+    <article className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-brown-200/60 bg-cream-50 shadow-sm sm:rounded-2xl">
+      <div className="flex aspect-[4/3] w-full items-center justify-center bg-cream-200">
+        {p.image && !bad
+          ? <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover" onError={() => setBad(true)} />
+          : <Coffee className="h-7 w-7 text-tea-500 sm:h-12 sm:w-12" aria-hidden="true" />}
       </div>
-      <div className="flex flex-1 flex-col gap-1 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="font-display text-lg font-bold">{p.name}</h3>
-          <p className="whitespace-nowrap text-lg font-bold text-tea-600">{money(p.price)}</p>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 p-2 sm:p-4">
+        <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2">
+          <h3 className="min-w-0 break-words font-display text-xs font-bold leading-tight sm:text-base lg:text-lg">{p.name}</h3>
+          <p className="text-xs font-bold text-tea-600 sm:whitespace-nowrap sm:text-base lg:text-lg">{money(p.price)}</p>
         </div>
-        {p.description && <p className="text-sm text-brown-700">{p.description}</p>}
-        <span className={`mt-auto w-fit rounded-full px-3 py-1 text-xs font-semibold ${p.available ? 'bg-leaf-500/15 text-leaf-600' : 'bg-red-100 text-red-700'}`}>
+        {p.description && <p className="line-clamp-2 break-words text-[11px] leading-snug text-brown-700 sm:text-sm">{p.description}</p>}
+        <span className={`mt-auto w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold sm:px-3 sm:py-1 sm:text-xs ${p.available ? 'bg-leaf-500/15 text-leaf-600' : 'bg-red-100 text-red-700'}`}>
           {p.available ? 'Available' : 'Unavailable'}
         </span>
       </div>
@@ -47,7 +50,7 @@ export default function Catalogue({ filters = false }) {
         </div>
       )}
       {!list.length ? <div className="card"><Empty text="No products to show yet." hint="Please check back soon." /></div> : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{list.map((p) => <ProductCard key={p.id} p={p} />)}</div>
+        <div className="grid grid-cols-3 items-stretch gap-2 sm:gap-4">{list.map((p) => <ProductCard key={p.id} p={p} />)}</div>
       )}
     </div>
   );

@@ -6,7 +6,7 @@ import { useShop } from '../context/ShopContext';
 import LoginModal from './LoginModal';
 
 const DEFAULT_LOGO = `${import.meta.env.BASE_URL}logo.svg`;
-const publicLinks = [['/', 'Home'], ['/products', 'Products']];
+const publicLinks = [['/', 'Home'], ['/products', 'Products'], ['/about', 'About']];
 const adminLinks = [['/admin', 'Admin Dashboard'], ['/admin/products', 'Products'], ['/admin/sales', 'Sales'], ['/admin/purchases', 'Purchases'],
   ['/admin/inventory', 'Inventory'], ['/admin/expenses', 'Expenses'], ['/admin/profit', 'Profit Analytics'], ['/admin/reports', 'Reports'], ['/admin/settings', 'Settings']];
 

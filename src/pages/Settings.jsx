@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { USE_DUMMY_DATA } from '../config';
 import { fetchEmployees } from '../services/api';
 import { useShop } from '../context/ShopContext';
+import TeamManager from '../components/TeamManager';
 
 function ListEditor({ label, items, onChange }) {
   const [v, setV] = useState('');
@@ -76,6 +77,7 @@ export default function Settings() {
         {!USE_DUMMY_DATA && configured && <button className="btn-ghost" onClick={sync}><RefreshCw size={16} /> Copy employee list from Google Sheet</button>}
         <ListEditor label="Product suggestions" items={settings.products} onChange={(products) => saveSettings({ products })} />
       </div>
+      <TeamManager />
       <button className="btn-ghost" onClick={reset}>Reset settings to defaults</button>
     </div>
   );

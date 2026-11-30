@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 @layer base {
-  body { @apply bg-cream-100 text-brown-800 antialiased; }
+  body { @apply bg-cream-100 text-brown-800 antialiased overflow-x-hidden; }
   input, select { @apply min-h-[44px]; }
 }
 @layer components {

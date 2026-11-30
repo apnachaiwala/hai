@@ -3,6 +3,7 @@
  * Paste into your Apps Script project, fill the NEED TO UPDATE values, run setupSheets() once, deploy as Web App.
  *
  * PUBLIC (no login):  GET ?action=getPublicProducts[&callback=acdJsonp_xxx] (JSONP) -> product name, image, description, SELLING price, availability only.
+ * Team profiles for the About Us page are part of the public menu response (names/titles/descriptions/photo links only).
  * EVERYTHING ELSE:    POST with a session token from login. Expenses, purchase prices, sales, profit are never public.
  */
 
@@ -184,7 +185,7 @@ function doPost(e) {
     const reads = { adminData: adminData, getExpenses: getExpenses, getEmployees: getEmployees, lowStockAlerts: lowStockAlerts };
     if (reads[a]) return ok_(reads[a]());
     if (a === 'profitSummary') return ok_(profitSummary(b.from, b.to));
-    const writes = { addExpense: addExpense, saveProduct: saveProduct, deleteProduct: deleteProduct, addSale: addSale, addPurchase: addPurchase, saveSettings: saveSettings };
+    const writes = { addExpense: addExpense, saveProduct: saveProduct, deleteProduct: deleteProduct, addSale: addSale, addPurchase: addPurchase, saveSettings: saveSettings, saveTeam: saveTeam };
     if (writes[a]) return ok_(withLock_(function () { return writes[a](b); }));
     throw new Error('Unknown action.');
   } catch (err) { return fail_(err); }
@@ -198,7 +199,7 @@ function getPublicProducts() {
     return { id: p.id, name: p.name, category: p.category, description: p.description, image: p.image, price: p.sellingPrice, unit: p.unit,
       available: p.status === 'Available' && (!p.trackStock || p.stock > 0) }; // NO purchase price, NO stock numbers
   });
-  return { shop: { name: set.shop_name || 'Apna Chai Dukan', logo: set.logo_url || '' }, products: products };
+  return { shop: { name: set.shop_name || 'Apna Chai Dukan', logo: set.logo_url || '' }, products: products, team: teamOut_(set.team_profiles) };
 }
 
 /* ---------- admin reads ---------- */
@@ -391,10 +392,41 @@ function saveSettings(p) {
   const name = safeText_(p.shopName, 60), logo = String(p.logoUrl || '').trim();
   if (!name) throw new Error('Shop name is required.');
   if (logo && !/^(https:\/\/|\.\/|logo\.svg$)/.test(logo)) throw new Error('Logo must be an https:// link (or leave empty for the default logo).');
-  const sh = tab_(TAB.settings), rows = readTab_('settings');
-  [['shop_name', name], ['logo_url', logo]].forEach(function (kv) {
-    const r = rows.filter(function (x) { return x.key === kv[0]; })[0];
-    if (r) sh.getRange(r._row, 2).setValue(kv[1]); else appendRow_('settings', kv);
-  });
+  setSetting_('shop_name', name);
+  setSetting_('logo_url', logo);
   return { ok: true };
+}
+function setSetting_(key, value) { // update (or add) one row of the "Admin Settings" tab
+  const sh = tab_(TAB.settings), r = readTab_('settings').filter(function (x) { return x.key === key; })[0];
+  if (r) sh.getRange(r._row, 2).setValue(value); else appendRow_('settings', [key, value]);
+}
+
+/* ---------- team profiles (public About Us page; only an admin can change them) ---------- */
+const TEAM_KEYS = ['founder', 'cofounder', 'ceo'];
+function txt_(v, max) { return String(v == null ? '' : v).trim().substring(0, max); }
+function teamOut_(raw) { // what visitors may see: name, title, description, photo link only
+  let o = {};
+  try { o = JSON.parse(raw || '{}') || {}; } catch (e) { o = {}; }
+  const out = {};
+  TEAM_KEYS.forEach(function (k) {
+    const m = o[k] || {};
+    out[k] = { name: txt_(m.name, 80), title: txt_(m.title, 60), description: txt_(m.description, 300), photo: /^https:\/\//.test(String(m.photo || '')) ? String(m.photo).substring(0, 500) : '' };
+  });
+  return out;
+}
+function saveTeam(p) {
+  if (!p || !p.team || typeof p.team !== 'object') throw new Error('Team details are missing.');
+  const files = p.photoFiles || {}, out = {};
+  TEAM_KEYS.forEach(function (k) {
+    const m = p.team[k] || {};
+    let photo = String(m.photo || '').trim();
+    if (photo && !/^https:\/\//.test(photo)) throw new Error('Photo link must start with https://');
+    if (files[k] && files[k].data) { // uploaded photos go to the (public) product-photo folder, like menu images
+      photo = 'https://drive.google.com/thumbnail?id=' + saveFile_(files[k], PRODUCT_IMAGE_FOLDER_ID, 'team_' + k + '_' + Date.now(), true, true).getId() + '&sz=w600';
+    }
+    if (photo.length > 500) throw new Error('Photo link is too long.');
+    out[k] = { name: txt_(m.name, 80), title: txt_(m.title, 60), description: txt_(m.description, 300), photo: photo };
+  });
+  setSetting_('team_profiles', JSON.stringify(out));
+  return { team: out };
 }
