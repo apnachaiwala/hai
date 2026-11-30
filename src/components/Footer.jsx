@@ -40,7 +40,8 @@ export default function Footer() {
               {SUPPORT.address && <li className="flex items-start gap-2"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{SUPPORT.address}</span></li>}
             </ul>
           ) : (
-            <p className="text-sm text-cream-200">Contact details will be added soon.</p>
+            <p className="text-sm text-cream-200"><a href="tel:(+91)(7858833782)p(extension)"> <b>+91 78588 33782</b> </a>
+</p>
           )}
         </section>
 
@@ -54,7 +55,7 @@ export default function Footer() {
             aria-label={`Developed with love by ${DEVELOPER.name}. Visit ${DEVELOPER.name}'s Portfolio (opens in a new tab)`}
             className="group inline-flex flex-wrap items-center gap-2 rounded-full text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-tea-500"
           >
-            <span>Developed with <span aria-hidden="true">❤️</span> by <strong className="group-hover:text-tea-500 group-hover:underline">{DEVELOPER.name}</strong></span>
+            <span>Mr. <strong className="group-hover:text-tea-500 group-hover:underline">{DEVELOPER.name}</strong></span>
             <DeveloperPhoto />
           </a>
         </section>

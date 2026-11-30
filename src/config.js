@@ -27,7 +27,7 @@ export const DEFAULT_SETTINGS = {
 // Footer, About Us and developer credit
 // ---------------------------------------------------------------
 // NEED TO UPDATE: describe your shop in your own words (shown in the footer and on the About Us page).
-export const ABOUT_TEXT = 'Apna Chai Dukan is a local tea shop serving chai, coffee and snacks.';
+export const ABOUT_TEXT = 'युवा साथी! is a local tea stall serving Cheap & Best chai.';
 
 // NEED TO UPDATE: add your real support details. Empty values are simply not shown (nothing is invented).
 export const SUPPORT = {
@@ -43,7 +43,7 @@ export const DEVELOPER = {
   // NEED TO UPDATE: Replace with Rajan's actual profile photo URL.
   // Use an https:// link, or put the photo in the project's public folder and use './rajan.jpg'.
   // Leave empty to show a circle with the initial "R".
-  photoUrl: '',
+  photoUrl: './rajan-profile.png',
 };
 
 // Team shown on the About Us page. Names, photos, titles and descriptions are edited by the admin in
