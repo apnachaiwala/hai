@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Mail, Phone, MapPin } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import { ABOUT_TEXT, SUPPORT, DEVELOPER } from '../config';
+import { FaWhatsapp, FaPhoneAlt } from "react-icons/fa";
 
 function DeveloperPhoto() {
   const [bad, setBad] = useState(false);
@@ -40,8 +41,30 @@ export default function Footer() {
               {SUPPORT.address && <li className="flex items-start gap-2"><MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{SUPPORT.address}</span></li>}
             </ul>
           ) : (
-            <p className="text-sm text-cream-200"><a href="tel:(+91)(7858833782)p(extension)"> <b>+91 78588 33782</b> </a>
+          
+
+
+
+<p className="text-sm text-cream-200 flex items-center gap-4">
+  <a
+    href="tel:+917858833782"
+    title="Call Us"
+    className="hover:text-cream-100 transition-colors"
+  >
+    <FaPhoneAlt size={18} />
+  </a>
+
+  <a
+    href="https://wa.me/917858833782?text=Hello%2C%20I%20want%20to%20know%20more."
+    target="_blank"
+    rel="noopener noreferrer"
+    title="Chat with us on WhatsApp"
+    className="text-green-400 hover:text-green-300 transition-colors"
+  >
+    <FaWhatsapp size={22} />
+  </a>
 </p>
+
           )}
         </section>
 
