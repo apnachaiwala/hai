@@ -70,6 +70,46 @@ export function applySale(st, s, allowNegative = false) {
   };
 }
 
+// ---- multi-product transactions (demo mode mirrors Code.gs: all lines are checked, nothing is saved if one line fails) ----
+// bill = { date, payment, employee, items: [{ productId, quantity, unitPrice }] }
+export function applySaleBill(st, bill, allowNegative = false) {
+  if (!bill.items.length) throw new Error('Add at least one product.');
+  const billId = 'SB' + pad(new Set(st.sales.map((s) => s.billId || s.id)).size + 1);
+  let next = st;
+  bill.items.forEach((it) => {
+    next = applySale(next, { date: bill.date, productId: it.productId, quantity: it.quantity, unitPrice: it.unitPrice, payment: bill.payment, employee: bill.employee }, allowNegative);
+    const prod = next.products.find((x) => x.id === it.productId);
+    next = { ...next, sales: [{ ...next.sales[0], billId, unit: prod.unit }, ...next.sales.slice(1)] };
+  });
+  return next;
+}
+// bill = { date, supplier, receipt, items: [{ productId, quantity, unitPrice }] }
+export function applyPurchaseBill(st, bill) {
+  if (!bill.items.length) throw new Error('Add at least one product.');
+  const billId = 'PB' + pad(new Set(st.purchases.map((p) => p.billId || p.id)).size + 1);
+  let next = st;
+  bill.items.forEach((it) => {
+    next = applyPurchase(next, { date: bill.date, productId: it.productId, quantity: it.quantity, unitPrice: it.unitPrice, supplier: bill.supplier, receipt: bill.receipt });
+    const prod = next.products.find((x) => x.id === it.productId);
+    next = { ...next, purchases: [{ ...next.purchases[0], billId, unit: prod.unit }, ...next.purchases.slice(1)] };
+  });
+  return next;
+}
+// Group product lines into transactions (lines without a bill id, e.g. old records, are one-line transactions).
+// The transaction total is the sum of its lines, so nothing is counted twice.
+export function groupLines(lines) {
+  const m = new Map();
+  lines.forEach((l) => {
+    const k = l.billId || l.id;
+    const g = m.get(k) || { id: k, date: l.date, employee: l.employee || '', payment: l.payment || '', supplier: l.supplier || '', receipt: l.receipt || '', items: [], total: 0 };
+    g.items.push(l); g.total = r2(g.total + l.total);
+    m.set(k, g);
+  });
+  const out = [...m.values()];
+  out.forEach((g) => g.items.sort((a, b) => a.id.localeCompare(b.id)));
+  return out.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+
 export const toPublic = (products) => products.map((p) => ({
   id: p.id, name: p.name, category: p.category, description: p.description, image: p.image, price: p.sellingPrice, unit: p.unit,
   available: p.status === 'Available' && (!p.trackStock || p.stock > 0),

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Loader2, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -6,69 +6,76 @@ import { useShop } from '../context/ShopContext';
 import { Field } from '../components/Field';
 import FilePick from '../components/FilePick';
 import DateFilter from '../components/DateFilter';
-import { Loading, Empty, ErrorBox } from '../components/Loading';
-import { r2 } from '../utils/shopLogic';
-import { todayISO, inRange, fmtDate } from '../utils/dateHelpers';
+import BillItems, { BillSummary, blankItem, itemBlank, itemErrors, itemValid, itemAmount } from '../components/BillItems';
+import TxnHistory from '../components/TxnHistory';
+import { Loading, ErrorBox } from '../components/Loading';
+import { r2, groupLines } from '../utils/shopLogic';
+import { todayISO, inRange } from '../utils/dateHelpers';
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-const Receipt = ({ url }) => (/^https:\/\//.test(url) ? <a href={url} target="_blank" rel="noopener noreferrer" className="font-semibold text-leaf-600 underline">View</a> : <span>—</span>);
 
 export default function Purchases() {
   const { money, notify, range } = useApp();
   const { products, purchases, addPurchase, loading, error, loadAdmin } = useShop();
   const [params] = useSearchParams();
   const pre = products.find((p) => p.id === params.get('product'));
-  const [f, setF] = useState({ date: todayISO(), productId: pre?.id || '', quantity: '', unitPrice: pre ? String(pre.purchasePrice) : '', supplier: '' });
+  const [f, setF] = useState({ date: todayISO(), supplier: '' });
+  const [rows, setRows] = useState(() => [blankItem()]);
+  const [errors, setErrors] = useState({});
   const [file, setFile] = useState(null);
+  const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const cid = useRef(newId());
-  if (loading) return <Loading />;
 
-  const qty = Number(f.quantity), price = Number(f.unitPrice);
-  const total = r2((qty > 0 ? qty : 0) * (price > 0 ? price : 0));
-  const prod = products.find((p) => p.id === f.productId);
+  // "Record purchase" from a low-stock alert: pre-fill the first line once the products are loaded.
+  useEffect(() => {
+    if (pre && rows.length === 1 && itemBlank(rows[0])) setRows([blankItem(pre.id, String(pre.purchasePrice))]);
+  }, [pre?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (loading) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const pick = (e) => { const p = products.find((x) => x.id === e.target.value); setF({ ...f, productId: e.target.value, unitPrice: p ? String(p.purchasePrice) : '' }); };
+  const grand = r2(rows.filter(itemValid).reduce((t, r) => t + itemAmount(r), 0));
 
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    if (!prod) return notify('error', 'Choose a product.');
-    if (!(qty > 0)) return notify('error', 'Quantity must be above 0.');
-    if (f.unitPrice === '' || !(price >= 0)) return notify('error', 'Enter the purchase price per unit.');
+    const active = rows.filter((r) => !itemBlank(r));
+    const er = {};
+    active.forEach((r) => { const x = itemErrors(r); if (Object.keys(x).length) er[r.key] = x; });
+    setErrors(er);
+    if (!active.length) return notify('error', 'Add at least one product.');
+    if (Object.keys(er).length) return notify('error', 'Please fix the highlighted fields.');
     setBusy(true);
     try {
-      await addPurchase({ clientId: cid.current, date: f.date, productId: prod.id, quantity: qty, unitPrice: price, supplier: f.supplier.trim() }, file);
-      notify('success', 'Purchase saved and stock updated.');
-      cid.current = newId(); setF({ ...f, productId: '', quantity: '', unitPrice: '', supplier: '' }); setFile(null);
+      await addPurchase({
+        clientId: cid.current, date: f.date, supplier: f.supplier.trim(),
+        items: active.map((r) => ({ productId: r.productId, quantity: Number(r.quantity), unitPrice: Number(r.rate) })),
+      }, file);
+      notify('success', `Purchase saved and stock updated: ${active.length} item${active.length > 1 ? 's' : ''}, total ${money(grand)}.`);
+      cid.current = newId(); setRows([blankItem()]); setErrors({}); setF({ ...f, supplier: '' }); setFile(null); setFormKey((k) => k + 1);
     } catch (x) { notify('error', x.message); } finally { setBusy(false); }
   };
 
-  const rows = purchases.filter((p) => inRange(p.date, range)).sort((a, b) => b.date.localeCompare(a.date));
+  const txns = groupLines(purchases.filter((p) => inRange(p.date, range)));
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-bold sm:text-3xl">Purchases / Stock Entry</h1>
       {error && <ErrorBox message={error} onRetry={loadAdmin} />}
       <p className="rounded-xl border border-tea-500 bg-tea-500/10 p-3 text-sm">Record only items you <b>buy to resell</b> here. Do <b>not</b> enter the same bill again under Expenses, or the cost will be counted twice.</p>
-      <form onSubmit={submit} noValidate className="card grid gap-3 sm:grid-cols-2">
-        <Field label="Purchase date" id="pd"><input id="pd" type="date" className="input" value={f.date} onChange={set('date')} /></Field>
-        <Field label="Product" id="pp3"><select id="pp3" className="input" value={f.productId} onChange={pick}><option value="">Select product…</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-        <Field label={`Quantity purchased${prod ? ` (${prod.unit})` : ''}`} id="pq"><input id="pq" type="number" step="any" min="0" inputMode="decimal" className="input" value={f.quantity} onChange={set('quantity')} /></Field>
-        <Field label="Purchase price per unit (₹)" id="pu3"><input id="pu3" type="number" step="any" min="0" inputMode="decimal" className="input" value={f.unitPrice} onChange={set('unitPrice')} /></Field>
-        <Field label="Total purchase cost" id="pt"><input id="pt" className="input bg-cream-200 font-bold" readOnly value={money(total)} /></Field>
-        <Field label="Supplier (optional)" id="sup"><input id="sup" className="input" maxLength={80} value={f.supplier} onChange={set('supplier')} /></Field>
-        <div className="sm:col-span-2"><p className="label">Receipt (optional)</p><FilePick id="prc" file={file} onChange={setFile} label="Choose photo or PDF" /></div>
-        <button type="submit" disabled={busy} className="btn-green py-3 text-lg sm:col-span-2">{busy ? <><Loader2 className="animate-spin" /> Saving…</> : <><Save /> Save Purchase</>}</button>
+      <form onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); }} noValidate className="space-y-4">
+        <div className="card grid gap-3 sm:grid-cols-2">
+          <Field label="Purchase date" id="pd"><input id="pd" type="date" className="input" value={f.date} onChange={set('date')} /></Field>
+          <Field label="Supplier (optional)" id="sup"><input id="sup" className="input" maxLength={80} value={f.supplier} onChange={set('supplier')} /></Field>
+          <div className="sm:col-span-2"><p className="label">Receipt (optional)</p><FilePick key={formKey} id="prc" file={file} onChange={setFile} label="Choose photo or PDF" /></div>
+        </div>
+        <BillItems products={products} rows={rows} setRows={setRows} mode="purchase" errors={errors} />
+        <BillSummary rows={rows} products={products} />
+        <button type="submit" disabled={busy} className="btn-green w-full py-3 text-lg">{busy ? <><Loader2 className="animate-spin" /> Saving…</> : <><Save /> Save Purchase</>}</button>
       </form>
       <DateFilter />
-      <div className="card overflow-x-auto">
-        <p className="mb-2 font-semibold">{rows.length} purchases · {money(rows.reduce((s, r) => s + r.total, 0))}</p>
-        {!rows.length ? <Empty text="No purchases in this period." /> : (
-          <table className="w-full"><thead className="bg-brown-800 text-cream-100"><tr>{['Date', 'Product', 'Qty', 'Price/unit', 'Total', 'Supplier', 'Receipt'].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
-            <tbody>{rows.slice(0, 50).map((p) => (
-              <tr key={p.id} className="border-b border-brown-200/60 odd:bg-white"><td className="td">{fmtDate(p.date)}</td><td className="td">{p.productName}</td><td className="td">{p.quantity}</td>
-                <td className="td">{money(p.unitPrice)}</td><td className="td font-semibold">{money(p.total)}</td><td className="td">{p.supplier || '—'}</td><td className="td"><Receipt url={p.receipt} /></td></tr>))}</tbody></table>
-        )}
+      <div className="card">
+        <p className="mb-2 font-semibold">{txns.length} purchases · {money(r2(txns.reduce((s, t) => s + t.total, 0)))}</p>
+        <TxnHistory kind="purchase" txns={txns} />
       </div>
     </div>
   );
